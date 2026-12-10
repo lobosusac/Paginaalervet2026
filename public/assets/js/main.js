@@ -812,6 +812,44 @@ function lineasServicio(nombre) {
 }
 
 /* ─────────────────────────────────────────────────────────
+   Inscripción a un curso de Alervet Academy
+
+   Igual que el pedido: sin servidor, arma el mensaje y lo manda
+   por WhatsApp. El nombre del curso sale del atributo data-curso
+   del formulario, para que esta función sirva tal cual en los
+   cursos que vengan.
+   --------------------------------------------------------- */
+function iniciarInscripcion() {
+  const form = document.querySelector('[data-inscripcion]');
+  if (!form) return;
+
+  const error = form.querySelector('[data-error]');
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (!form.reportValidity()) return;
+
+    const d = Object.fromEntries(
+      [...new FormData(form).entries()].map(([k, v]) => [k, String(v).trim()])
+    );
+
+    const lineas = [
+      'Hola, quiero inscribirme a un curso de Alervet Academy.',
+      '',
+      'Curso: ' + (form.dataset.curso || 'el curso'),
+      'Nombre: ' + d.nombre,
+      'Teléfono: ' + d.telefono,
+      'Correo de Gmail: ' + d.correo
+    ];
+    if (d.perfil) lineas.push('Llego como: ' + d.perfil);
+    lineas.push('', '¿Cómo hago el pago?');
+
+    error.hidden = true;
+    abrirWhatsApp(waLink(lineas.join('\n')), form);
+  });
+}
+
+/* ─────────────────────────────────────────────────────────
    Haz tu pedido (flores de Bach)
 
    No hay servidor: el formulario arma el mensaje y lo manda por
@@ -1120,7 +1158,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const nav = document.getElementById('site-nav');
 
   if (toggle && nav) {
-    const esMovil = () => window.matchMedia('(max-width: 900px)').matches;
+    /* Antes esto tenía su propia medida, «max-width: 900px», distinta
+       de la del CSS. Entre una y otra el desplegable se quedaba abierto
+       para siempre. Ahora pregunta si el botón de hamburguesa está a la
+       vista, que es la única fuente de verdad: el CSS decide dónde
+       cambia el menú y el JavaScript obedece, sin poder desfasarse. */
+    const esMovil = () => getComputedStyle(toggle).display !== 'none';
 
     const setMenu = (abierto) => {
       toggle.setAttribute('aria-expanded', String(abierto));
@@ -1213,6 +1256,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   iniciarSuspensionDomicilio();
   iniciarPedido();
+  iniciarInscripcion();
   ponerCuentaCohetes();
 
   /* ── Temporada de cohetes ────────────────────────────────
