@@ -70,10 +70,16 @@ const CONFIG = {
   // Días sueltos en que la clínica no abre, además de los domingos.
   // La agenda deja de ofrecerlos y el rótulo de «abierto ahora» los
   // respeta. Formato aaaa-mm-dd.
+  /* Días sin atención. De aquí salen tres cosas a la vez: los bloques
+     que la agenda deja de ofrecer, la lista que se ve en la página y
+     la fecha de regreso. Tocar solo esta lista; lo demás se recalcula. */
   cerrados: [
-    '2026-12-24', '2026-12-25',   // Nochebuena y Navidad
-    '2026-12-30', '2026-12-31',   // fin de año
-    '2027-01-01', '2027-01-02'    // año nuevo
+    '2026-12-23', '2026-12-24', '2026-12-25',   // Nochebuena y Navidad
+    '2026-12-26', '2026-12-27',
+    // 28 y 29 de diciembre SÍ se atiende.
+    '2026-12-30', '2026-12-31',                 // fin de año
+    '2027-01-01', '2027-01-02', '2027-01-03',   // año nuevo
+    '2027-01-04', '2027-01-05', '2027-01-06'
   ],
 
   // ── Temporada navideña ───────────────────────────────────
@@ -202,6 +208,79 @@ function hoyGuatemala() {
 /** ¿La clínica cierra ese día por feriado o asueto? */
 function estaCerrado(f) {
   return (CONFIG.cerrados || []).indexOf(claveDia(f)) !== -1;
+}
+
+/**
+ * Agrupa los días cerrados seguidos en rangos.
+ *
+ * Trece fechas sueltas se leen como una pared y esconden lo único que
+ * al cliente le importa: cuándo sí puede venir. Agrupadas quedan dos
+ * bloques, y el hueco del 28 y 29 se vuelve visible solo.
+ */
+function rangosCerrados() {
+  const dias = [...(CONFIG.cerrados || [])].sort();
+  if (!dias.length) return [];
+
+  const comoFecha = c => new Date(c + 'T12:00:00');
+  const rangos = [];
+  let ini = dias[0], prev = dias[0];
+
+  for (const d of dias.slice(1)) {
+    const siguiente = new Date(comoFecha(prev).getTime() + 86400000);
+    if (claveDia(siguiente) === d) { prev = d; continue; }
+    rangos.push({ de: ini, a: prev });
+    ini = prev = d;
+  }
+  rangos.push({ de: ini, a: prev });
+  return rangos;
+}
+
+/** El primer día que vuelven a atender, después del último cierre. */
+function diaDeRegreso() {
+  const dias = [...(CONFIG.cerrados || [])].sort();
+  if (!dias.length) return null;
+  let f = new Date(dias[dias.length - 1] + 'T12:00:00');
+  // Puede caer en domingo o en otro feriado: se sigue avanzando.
+  do { f = new Date(f.getTime() + 86400000); } while (!bloquesDe(f).length);
+  return f;
+}
+
+/** «23 al 27 de diciembre», «30 de diciembre al 6 de enero». */
+function textoRango(r) {
+  const de = new Date(r.de + 'T12:00:00');
+  const a  = new Date(r.a  + 'T12:00:00');
+  const dia = f => f.getDate();
+  const mes = f => f.toLocaleDateString('es-GT', { month: 'long' });
+
+  if (r.de === r.a) {
+    return de.toLocaleDateString('es-GT', { weekday: 'long', day: 'numeric', month: 'long' })
+             .replace(',', '');
+  }
+  return de.getMonth() === a.getMonth()
+    ? `Del ${dia(de)} al ${dia(a)} de ${mes(a)}`
+    : `Del ${dia(de)} de ${mes(de)} al ${dia(a)} de ${mes(a)}`;
+}
+
+/**
+ * Los días que sí se atiende entre un cierre y el siguiente. Sin
+ * esto, quien lee «del 23 al 27» y «del 30 al 6» da por hecho que la
+ * clínica está cerrada las dos semanas completas.
+ */
+function diasAbiertosEntreCierres() {
+  const r = rangosCerrados();
+  if (r.length < 2) return [];
+
+  const abiertos = [];
+  for (let i = 0; i < r.length - 1; i++) {
+    let f = new Date(r[i].a + 'T12:00:00');
+    const hasta = new Date(r[i + 1].de + 'T12:00:00');
+    f = new Date(f.getTime() + 86400000);
+    while (f < hasta) {
+      if (bloquesDe(f).length) abiertos.push(new Date(f));
+      f = new Date(f.getTime() + 86400000);
+    }
+  }
+  return abiertos;
 }
 
 /** ¿Estamos dentro de la temporada navideña? */
@@ -1284,13 +1363,37 @@ document.addEventListener('DOMContentLoaded', () => {
     // lista y lo que bloquea la agenda no puedan contradecirse.
     const lista = document.querySelector('[data-dias-cerrados]');
     if (lista) {
-      (CONFIG.cerrados || []).forEach(clave => {
-        const f = new Date(clave + 'T12:00:00');
+      rangosCerrados().forEach(r => {
         const li = document.createElement('li');
-        li.textContent = f.toLocaleDateString('es-GT',
-          { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+        li.textContent = textoRango(r);
         lista.append(li);
       });
+    }
+
+    // Los días que sí se atiende en medio, para que nadie suponga que
+    // son dos semanas seguidas de cierre.
+    const abiertos = document.querySelector('[data-abiertos]');
+    if (abiertos) {
+      const d = diasAbiertosEntreCierres();
+      if (d.length) {
+        const mes = d[d.length - 1].toLocaleDateString('es-GT', { month: 'long' });
+        const nums = d.map(f => f.getDate());
+        const lista = nums.length === 1 ? String(nums[0])
+                    : nums.slice(0, -1).join(', ') + ' y ' + nums[nums.length - 1];
+        abiertos.textContent = `El ${lista} de ${mes} sí atendemos, en horario normal.`;
+        abiertos.hidden = false;
+      }
+    }
+
+    // Cuándo vuelven. Es el dato que la gente busca en este bloque.
+    const regreso = document.querySelector('[data-regreso]');
+    if (regreso) {
+      const f = diaDeRegreso();
+      if (f) {
+        regreso.textContent = 'Volvemos el ' + f.toLocaleDateString('es-GT',
+          { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '') + '.';
+        regreso.hidden = false;
+      }
     }
 
     ponerCintaNavidad();

@@ -1609,6 +1609,16 @@ body.navidad section.solo-navidad[hidden]{display:block}
   font-weight:700;font-size:.93rem;
   padding:9px 16px;border-radius:100px;
 }
+/* Los días que sí se atiende en medio de los cierres. */
+.nav-abiertos{
+  margin:2px 0 0;font-size:.97rem;font-weight:700;color:var(--teal-darker);
+}
+/* Cuándo vuelven: el dato que la gente busca en este bloque, así que
+   va más grande que la lista de días cerrados y en verde, no en vino. */
+.nav-regreso{
+  margin:4px 0 16px;font-family:"Encode Sans","Arial Narrow",Arial,sans-serif;
+  font-stretch:condensed;font-weight:600;font-size:1.25rem;color:var(--pino);
+}
 .nav-urgencia{font-size:.92rem}
 
 /* ── Un guiño dorado en los títulos de sección ── */
