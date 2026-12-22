@@ -1173,6 +1173,90 @@ function iniciarSuspensionDomicilio() {
 }
 
 
+/**
+ * El aviso emergente de fin de año.
+ *
+ * Tres reglas, porque un emergente mal hecho espanta más de lo que
+ * avisa:
+ *  · Una sola vez por visitante. La marca lleva las fechas dentro, así
+ *    que si el horario cambia vuelve a salir; si no cambia, no.
+ *  · Solo en la portada, y solo mientras queden cierres por venir.
+ *    Pasado el último día deja de salir sin que nadie lo quite.
+ *  · Se cierra con la X, con Esc o tocando fuera, y no bloquea nada:
+ *    el otro botón lleva directo a la agenda.
+ */
+function avisoFiestas() {
+  const r = rangosCerrados();
+  if (!r.length) return;
+
+  // Solo en la portada. En las páginas internas estorba.
+  const ruta = location.pathname.replace(/\/index\.html$/, '/');
+  if (ruta !== '/' && !ruta.endsWith('/index.html')) return;
+
+  // ¿Queda algún día de cierre por delante? Si ya pasaron todos, nada.
+  const hoy = hoyGuatemala();
+  if (!(CONFIG.cerrados || []).some(d => d >= hoy)) return;
+
+  // Una vez por visitante, salvo que cambien las fechas.
+  const marca = 'alervet-fiestas-' + (CONFIG.cerrados || []).join('');
+  try { if (localStorage.getItem(marca)) return; } catch (err) {}
+
+  const abiertos = diasAbiertosEntreCierres();
+  const regreso  = diaDeRegreso();
+  const largo = f => f.toLocaleDateString('es-GT',
+    { weekday: 'long', day: 'numeric', month: 'long' }).replace(',', '');
+
+  const dlg = document.createElement('dialog');
+  dlg.className = 'aviso aviso-fiestas';
+  dlg.setAttribute('aria-labelledby', 'aviso-fiestas-titulo');
+
+  let medio = '';
+  if (abiertos.length) {
+    const nums = abiertos.map(f => f.getDate());
+    const lista = nums.length === 1 ? String(nums[0])
+                : nums.slice(0, -1).join(', ') + ' y ' + nums[nums.length - 1];
+    const mes = abiertos[abiertos.length - 1].toLocaleDateString('es-GT', { month: 'long' });
+    medio = `<p class="aviso-si">El ${lista} de ${mes} sí atendemos, en horario normal.</p>`;
+  }
+
+  dlg.innerHTML = `
+    <button class="aviso-x" type="button" data-cerrar aria-label="Cerrar">&times;</button>
+    <div class="aviso-cuerpo">
+      <span class="aviso-icono" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="5" width="18" height="16" rx="2"/>
+          <path d="M16 3v4M8 3v4M3 11h18"/>
+        </svg>
+      </span>
+      <h3 id="aviso-fiestas-titulo">Horario de fin de año</h3>
+      <p>Estos días la clínica permanece cerrada:</p>
+      <ul class="aviso-dias">${r.map(x => `<li>${textoRango(x)}</li>`).join('')}</ul>
+      ${medio}
+      ${regreso ? `<p class="aviso-regreso">Volvemos el ${largo(regreso)}.</p>` : ''}
+      <div class="aviso-pie">
+        <a class="btn btn-solid" href="#disponibilidad" data-cerrar>Ver horarios disponibles</a>
+        <button class="btn btn-ghost" type="button" data-cerrar>Entendido</button>
+      </div>
+    </div>`;
+
+  const cerrar = () => {
+    try { localStorage.setItem(marca, '1'); } catch (err) {}
+    dlg.close();
+  };
+  dlg.querySelectorAll('[data-cerrar]').forEach(b => b.addEventListener('click', cerrar));
+  // Clic fuera de la tarjeta: el fondo es el propio dialog.
+  dlg.addEventListener('click', e => { if (e.target === dlg) cerrar(); });
+  // Esc lo cierra solo; hay que marcarlo igual para que no vuelva.
+  dlg.addEventListener('close', () => {
+    try { localStorage.setItem(marca, '1'); } catch (err) {}
+  });
+
+  document.body.append(dlg);
+  // Un respiro para que no pelee con la carga de la portada.
+  setTimeout(() => dlg.showModal(), 900);
+}
+
 /** La cinta de fiestas, encima del encabezado. */
 function ponerCintaNavidad() {
   const cabecera = document.querySelector('.site-header');
@@ -1397,6 +1481,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     ponerCintaNavidad();
+    avisoFiestas();
 
     // La foto de portada, en versión de temporada. Se cambia desde
     // aquí y no en el HTML porque depende de la fecha.
